@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-duet",
   "productName": "WhatsApp Duet",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "Up to four isolated WhatsApp Web sessions with a local, permission-scoped agent interface.",
   "main": "src/main.cjs",

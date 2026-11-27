@@ -22,7 +22,7 @@
       editMessage:async(id,body)=>({id,ack:1}),deleteMessage:async()=>({isDeleted:true}),sendReactionToMessage:async()=>({sendMsgResult:'OK'}),forwardMessages:async()=>[],
       markIsRead:async()=>true,markIsUnread:async()=>true,archive:async()=>true,unarchive:async()=>true,pin:async()=>true,unpin:async()=>true,mute:async()=>true,unmute:async()=>true,delete:async()=>true
     },
-    contact:{list:async()=>[{id:'100@c.us',name:'Test Contact'}],queryWidExists:async id=>({wid:id})},
+    contact:{list:async()=>[{id:'100@c.us',name:'Test Contact'}],queryWidExists:async id=>({wid:id}),getProfilePictureUrl:async id=>id==='999@c.us'?'https://pps.whatsapp.net/synthetic-avatar.png':null},
     group:{getParticipants:async()=>[{id:'100@c.us',isAdmin:true}],create:async()=>({gid:'201@g.us'}),getInviteCode:async()=>'fixture-invite'},
     whatsapp:{Wid:class{constructor(value){this._serialized=value;}},msgFindSearch:async({searchTerm})=>({messages:records.filter(m=>m.body.includes(searchTerm)),eof:true,canceled:false})}
   };

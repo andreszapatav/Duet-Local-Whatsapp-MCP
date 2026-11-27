@@ -32,6 +32,8 @@ See the [Apple Silicon setup guide](MAC_SETUP.md) for a local build and MCP conf
 
 On a fresh profile, Duet opens with one account. Use **+ Add account** in the sidebar to link up to four numbers. Each has its own sign-in and MCP switch. **Focus** shows one account in the workspace, and **Split** shows two side by side. An upgrade keeps the existing accounts, labels, and saved access settings when you reuse the same profile.
 
+The sidebar shows each linked account's WhatsApp photo when available. Open an account's dropdown and choose **Delete account** to remove its saved sign-in from Duet on this computer. Links in chats open in your default browser.
+
 New accounts have MCP access off. Turn it on only for accounts you want your agents to use. The switch is shared across connected agents and grants access to the account through Duet's tools. Switching it off blocks new agent calls on that account. You can still use WhatsApp yourself, and a send already submitted to WhatsApp can't be called back by the switch.
 
 If you'd like to review a drafted reply yourself, open **Agent activity** and choose **Send reply**. Duet shows the account and exact text before you confirm. If an agent sends directly and the outcome is uncertain, check the chat or operation status before retrying.

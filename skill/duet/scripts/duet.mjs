@@ -10,6 +10,7 @@ const location = JSON.parse(fs.readFileSync(locationFile, 'utf8'));
 const [command = 'status', tool, ...flags] = process.argv.slice(2);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const accountIds = ['a', 'b', 'c', 'd'];
+const accountIdPattern = /^(?:[a-d]|account-(?:[5-9]|[1-9]\d{1,14}))$/;
 function cachedAccounts() {
   const directory = path.dirname(location.discovery);
   let settings; try { settings = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')); } catch {}
@@ -17,7 +18,16 @@ function cachedAccounts() {
   const enabled = Array.isArray(settings?.agentEnabled) ? settings.agentEnabled : [];
   const legacyCount = !labels.length && fs.existsSync(path.join(directory, 'Partitions', 'duet-b')) ? 2 : 1;
   const count = Math.max(legacyCount, labels.length, enabled.length, accountIds.indexOf(settings?.selected) + 1);
-  return accountIds.slice(0, count).map((id, i) => ({ id, label: typeof labels[i] === 'string' && labels[i].trim() ? labels[i].slice(0, 28) : `Account ${i + 1}`, agentEnabled: enabled[i] === true, access: 'full', status: 'Not connected' }));
+  const records = Array.isArray(settings?.accounts) ? settings.accounts : accountIds.slice(0, count).map((id, i) => ({ id, label: labels[i], agentEnabled: enabled[i] }));
+  const accounts = [];
+  for (const a of records) {
+    if (typeof a?.id !== 'string' || !accountIdPattern.test(a.id) || accounts.some(account => account.id === a.id)) continue;
+    const ordinal = accountIds.includes(a.id) ? accountIds.indexOf(a.id) + 1 : Number(a.id.slice('account-'.length));
+    const label = typeof a.label === 'string' && a.label.trim() ? a.label.slice(0, 28) : `Account ${ordinal}`;
+    accounts.push({ id: a.id, label, agentEnabled: a.agentEnabled === true, access: 'full', status: 'Not connected' });
+    if (accounts.length === accountIds.length) break;
+  }
+  return accounts;
 }
 function launch(background) {
   const environment = { ...process.env }; delete environment.ELECTRON_RUN_AS_NODE;
@@ -74,7 +84,7 @@ try {
     // after watch_replies. Exits when Duet hands over a batch of replies (with its round number). After handling it,
     // run again with --ack ROUND to keep watching with the same watch. A retried call never skips a batch.
     const [account, watchId] = [tool, flags[0]];
-    if (!accountIds.includes(account) || !/^[0-9a-f-]{36}$/.test(watchId || '')) throw new Error('Usage: duet.mjs wait-watch ACCOUNT WATCH_ID [--ack ROUND] [--owner APP|SESSION_NAME|SESSION_ID]');
+    if (!accountIdPattern.test(account) || !/^[0-9a-f-]{36}$/.test(watchId || '')) throw new Error('Usage: duet.mjs wait-watch ACCOUNT WATCH_ID [--ack ROUND] [--owner APP|SESSION_NAME|SESSION_ID]');
     const args = { account, watchId, waitSeconds: 25 };
     if (flags.includes('--ack')) args.ack = Number(flags[flags.indexOf('--ack') + 1]);
     if (flags.includes('--takeover')) args.takeover = true;
@@ -121,13 +131,13 @@ try {
   }
   else if (command === 'cursor') {
     // duet.mjs cursor ACCOUNT: the current event position, to save in a task checkpoint right after an outreach batch.
-    if (!accountIds.includes(tool)) throw new Error('Usage: duet.mjs cursor ACCOUNT');
+    if (!accountIdPattern.test(tool)) throw new Error('Usage: duet.mjs cursor ACCOUNT');
     const page = await call('get_events', { account: tool, after: 'latest', limit: 1 });
     process.stdout.write(JSON.stringify({ account: tool, latestCursor: page.latestCursor, oldestCursor: page.oldestCursor, at: new Date().toISOString() }, null, 2) + '\n');
   }
   else if (command === 'changed') {
     // duet.mjs changed ACCOUNT TASK_ID [--update] [--newest N]: which chats of a Duet task got new incoming messages (changed_chats).
-    if (!accountIds.includes(tool) || !/^[0-9a-f-]{36}$/.test(flags[0] || '')) throw new Error('Usage: duet.mjs changed ACCOUNT TASK_ID [--update] [--newest N]');
+    if (!accountIdPattern.test(tool) || !/^[0-9a-f-]{36}$/.test(flags[0] || '')) throw new Error('Usage: duet.mjs changed ACCOUNT TASK_ID [--update] [--newest N]');
     const args = { account: tool, taskId: flags[0], updateTask: flags.includes('--update') };
     if (flags.includes('--newest')) args.newest = Number(flags[flags.indexOf('--newest') + 1]);
     process.stdout.write(JSON.stringify(await call('changed_chats', args), null, 2) + '\n');

@@ -37,7 +37,9 @@
   </div>
 </aside>
 
-<main class="workspace" aria-label="WhatsApp account views"></main>
+<main class="workspace" aria-label="WhatsApp account views">
+  <p id="no-accounts" hidden>Choose Add account to link WhatsApp.</p>
+</main>
 
 <!-- Right drawer: agent activity (drafts, watches, actions) for the selected account only. -->
 <aside id="agent-panel" class="agent-panel" aria-labelledby="panel-title" hidden>
@@ -54,7 +56,7 @@
 <template id="account-template">
   <section class="account-group">
     <div class="account-row">
-      <button class="account-card"><span class="avatar" aria-hidden="true"></span><span class="account-text"><span class="account-label"></span><span class="account-state"></span></span><span class="account-draft-count count" hidden></span></button>
+      <button class="account-card"><span class="avatar" aria-hidden="true"><span class="avatar-initials"></span><img class="avatar-photo" alt="" hidden></span><span class="account-text"><span class="account-label"></span><span class="account-state"></span></span><span class="account-draft-count count" hidden></span></button>
       <button class="account-menu-toggle" aria-expanded="false" title="Account settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
     </div>
     <div class="account-settings" hidden>
@@ -77,6 +79,9 @@
           <button class="save-name text-button" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9"/></svg>Save name</button>
           <button class="reload text-button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>Reload</button>
         </div>
+      </div>
+      <div class="settings-section">
+        <button class="delete-account text-button" type="button">Delete account</button>
       </div>
     </div>
   </section>

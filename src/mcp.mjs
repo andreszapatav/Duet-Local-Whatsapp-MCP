@@ -7,7 +7,7 @@ import { callDuet } from './connection.mjs';
 
 const discovery = process.env.DUET_DISCOVERY || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.duet-data/agent-connection.json');
 const {instructions, definitions} = protocol;
-const server = new McpServer({ name: 'whatsapp-duet', version: '0.3.1' }, { instructions });
+const server = new McpServer({ name: 'whatsapp-duet', version: '0.3.2' }, { instructions });
 async function call(tool, args) {
   try {
     const result = await callDuet(discovery, process.env.DUET_APP, tool, args);

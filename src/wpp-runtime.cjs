@@ -66,6 +66,19 @@ async function wppAction(action, args = {}) {
   const events = globalThis.__duetEvents;
   if (action === 'capture_events') { events.enabled = Boolean(args.enabled); if (!events.enabled) events.items = []; return { enabled: events.enabled }; }
   if (action === 'events') return { boot: events.boot, events: events.items.filter(e => e.sequence > (args.after || 0)), oldestSequence: events.items[0]?.sequence || events.sequence + 1 };
+  if (action === 'own_profile_photo') {
+    const ownIds = new Set([id(W.conn.getMyUserId()), id(selfLid())]);
+    let lastError;
+    for (const ownId of ownIds) {
+      if (!ownId) continue;
+      try {
+        const url = await W.contact.getProfilePictureUrl(ownId);
+        if (url) return url;
+      } catch (error) { lastError = error; }
+    }
+    if (lastError) throw lastError;
+    return null;
+  }
   if (action === 'status') {
     const names = ['chat.list','chat.getMessages','chat.sendTextMessage','chat.sendFileMessage','chat.downloadMedia','chat.editMessage','chat.deleteMessage','chat.sendReactionToMessage','chat.getMessageACK','contact.list','contact.save','group.getParticipants','group.create','whatsapp.msgFindSearch'];
     const capabilities = Object.fromEntries(names.map(name => { try { return [name, Boolean(fn(name))]; } catch { return [name, false]; } }));

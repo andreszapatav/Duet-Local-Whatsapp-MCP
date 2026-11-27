@@ -1,15 +1,15 @@
-const { Notification, app, BrowserWindow, WebContentsView, ipcMain, session, dialog, clipboard, shell, Menu, screen, systemPreferences } = require('electron');
+const { Notification, app, BrowserWindow, WebContentsView, ipcMain, session, dialog, clipboard, shell, Menu, nativeImage, screen, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { scriptFor } = require('./adapter.cjs');
-const { isWhatsApp } = require('./policy.cjs');
+const { isWhatsApp, browserLink, profilePhotoLink } = require('./policy.cjs');
 const { WhatsAppRuntime, wppAction } = require('./wpp-runtime.cjs');
 const { AgentService } = require('./agent-service.cjs');
 const { parseTool } = require('./protocol.cjs');
 const { startBridge } = require('./bridge.cjs');
 const { profileDirectory, browserUserAgent } = require('./platform.cjs');
-const { accountIds, accountSlot, readAccounts, visibleAccounts } = require('./accounts.cjs');
+const { accountIds, accountLimit, accountId, accountSlot, readAccounts, visibleAccounts } = require('./accounts.cjs');
 const smoke = process.argv.includes('--smoke-test');
 const background = process.argv.includes('--background');
 const runtime = new WhatsAppRuntime();
@@ -24,7 +24,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 const configPath = path.join(dataDir, 'settings.json');
 const saved = readAccounts(dataDir);
 const { accounts } = saved;
-let { mode, selected, railCollapsed } = saved;
+let { mode, selected, railCollapsed, nextAccountOrdinal } = saved;
 let win, bridge = null, bridgeEnabled = false, panel = false, queue = Promise.resolve(), bridgeQueue = Promise.resolve();
 let accountPage = 'https://web.whatsapp.com/';
 const discovery = path.join(dataDir, 'agent-connection.json');
@@ -32,11 +32,17 @@ const account = id => { const a = accounts.find(a => a.id === id); if (!a) throw
 const evaluate = (a, action, args) => a.view.webContents.executeJavaScriptInIsolatedWorld(999, [{ code: scriptFor(action, args) }]);
 const serial = fn => { const result = queue.then(fn); queue = result.catch(() => {}); return result; };
 function state() {
-  return { accounts: accounts.map(({ id, label, status, agentEnabled, currentChat, integrationError }) => ({ id, label, status, agentEnabled, access: 'full', currentChat, integrationError })), accountLimit: accountIds.length, selected, mode, railCollapsed, panel, bridgeEnabled, drafts: service?.drafts || [], activity: service?.activity() || { watches: [], actions: [] }, dataDir, version: app.getVersion() };
+  return { accounts: accounts.map(({ id, label, status, agentEnabled, currentChat, integrationError, profilePhoto }) => ({ id, label, status, agentEnabled, access: 'full', currentChat, integrationError, profilePhoto })), accountLimit, selected, mode, railCollapsed, panel, bridgeEnabled, drafts: service?.drafts || [], activity: service?.activity() || { watches: [], actions: [] }, dataDir, version: app.getVersion() };
 }
 function saveSettings() {
   const temporary = configPath + '.tmp';
-  fs.writeFileSync(temporary, JSON.stringify({ labels: accounts.map(a => a.label), mode, selected, railCollapsed, agentEnabled: accounts.map(a => a.agentEnabled) }, null, 2));
+  const records = accounts.map(({ id, label, agentEnabled }) => ({ id, label, agentEnabled }));
+  // Preserve slot positions if an older build reads these settings after a rollback.
+  const legacy = accountIds.map(id => records.find(a => a.id === id));
+  while (legacy.length && !legacy.at(-1)) legacy.pop();
+  const labels = legacy.map(a => a?.label ?? null);
+  const agentEnabled = legacy.map(a => a?.agentEnabled === true);
+  fs.writeFileSync(temporary, JSON.stringify({ accounts: records, nextAccountOrdinal, labels, agentEnabled, mode, selected, railCollapsed }, null, 2));
   fs.renameSync(temporary, configPath);
 }
 // A Windows notification for watch results; clicking it opens the activity drawer on that account.
@@ -45,7 +51,7 @@ function notifyUser({ title, body, account: accountId } = {}) {
     if (!Notification.isSupported()) return;
     const note = new Notification({ title: String(title || 'Duet').slice(0, 120), body: String(body || '').slice(0, 300), silent: false });
     note.on('click', () => {
-      if (!win || win.isDestroyed()) return;
+      if (!win || win.isDestroyed() || !accounts.length) return;
       if (accounts.some(a => a.id === accountId)) selected = accountId;
       panel = true; win.setSkipTaskbar(false); if (win.isMinimized()) win.restore(); win.show(); win.focus(); layout(); broadcast();
     });
@@ -97,7 +103,7 @@ function assertAgentAccess(a) {
 }
 async function dispatch(tool, args, gone) {
   args = parseTool(tool, args);
-  if (tool === 'list_accounts') return state().accounts.map(({ currentChat, ...metadata }) => metadata);
+  if (tool === 'list_accounts') return state().accounts.map(({ currentChat, profilePhoto, ...metadata }) => metadata);
   assertAgentAccess();
   const a = account(args.account);
   assertAgentAccess(a);
@@ -108,8 +114,9 @@ async function dispatch(tool, args, gone) {
 async function localAction(name, args = {}) {
   if (name === 'select') { account(args.account); selected = args.account; saveSettings(); layout(); }
   else if (name === 'addAccount') await addAccount();
+  else if (name === 'removeAccount') await confirmAccountRemoval(args.account);
   else if (name === 'mode') { if (!['split', 'single'].includes(args.mode)) throw new Error('Invalid layout'); mode = accounts.length > 1 ? args.mode : 'single'; saveSettings(); layout(); }
-  else if (name === 'panel') { panel = Boolean(args.open); layout(); }
+  else if (name === 'panel') { panel = accounts.length > 0 && Boolean(args.open); layout(); }
   else if (name === 'sidebar') { railCollapsed = Boolean(args.collapsed); saveSettings(); layout(); }
   else if (name === 'agentAccess') await setAccountAgent(args.account, Boolean(args.enabled));
   else if (name === 'rename') {
@@ -158,6 +165,10 @@ async function localAction(name, args = {}) {
   else throw new Error('Unknown action');
   broadcast(); return state();
 }
+function openBrowser(url) {
+  shell.openExternal(url).catch(() => dialog.showErrorBox('Could not open link', 'Check your default web browser in system settings.'));
+}
+
 function secureView(a) {
   const ses = session.fromPartition(`persist:${smoke ? 'smoke-' : ''}duet-${a.id}`);
   // Keep the normal Chromium identity consistent for navigation, subresources and navigator.userAgent.
@@ -188,12 +199,22 @@ function secureView(a) {
   try { view.webContents.debugger.attach('1.3'); view.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {}); } catch {}
   view.setBackgroundColor('#111b21');
   view.webContents.setUserAgent(userAgent);
-  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  view.webContents.on('will-navigate', (event, url) => { if (!isWhatsApp(url)) event.preventDefault(); });
+  view.webContents.setWindowOpenHandler(({ url, postBody }) => {
+    const link = browserLink(url);
+    if (link && !postBody) openBrowser(link);
+    return { action: 'deny' };
+  });
+  view.webContents.on('will-navigate', (event, url) => {
+    if (isWhatsApp(url)) return;
+    event.preventDefault();
+    const link = browserLink(url);
+    if (link) openBrowser(link);
+  });
   view.webContents.on('will-redirect', (event, url) => { if (!isWhatsApp(url)) event.preventDefault(); });
   view.webContents.on('context-menu', (_event, params) => {
     const template = [{ role: 'copy' }, { role: 'paste' }];
-    try { const u = new URL(params.linkURL); if (['https:', 'http:'].includes(u.protocol)) template.push({ label: 'Open link in browser', click: () => shell.openExternal(u.href) }); } catch {}
+    const link = browserLink(params.linkURL);
+    if (link) template.push({ label: 'Open link in browser', click: () => openBrowser(link) });
     Menu.buildFromTemplate(template).popup({ window: win });
   });
   view.webContents.on('did-finish-load', () => { a.status = smoke ? 'Test fixture' : 'Ready to link'; broadcast(); });
@@ -204,20 +225,58 @@ function secureView(a) {
 }
 function loadAccount(a) { return a.view.webContents.loadURL(accountPage).catch(() => {}); }
 
+async function downloadProfilePhoto(contents) {
+  const url = profilePhotoLink(await runtime.call(contents, 'own_profile_photo'));
+  if (!url) return null;
+  const options = { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000) };
+  const response = await contents.session.fetch(url, options);
+  if (!response.ok || !/^image\/(jpeg|png)\b/i.test(response.headers.get('content-type') || '') || !response.body) return null;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 512 * 1024) return null;
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const image = nativeImage.createFromBuffer(Buffer.concat(chunks, size));
+  return image.isEmpty() ? null : image.resize({ width: 80, height: 80 }).toDataURL();
+}
+
+async function refreshProfilePhoto(a) {
+  if (a.status !== 'Linked' || Date.now() < (a.profilePhotoCheckAt || 0)) return;
+  const nextCheck = Date.now() + 10 * 60 * 1000;
+  a.profilePhotoCheckAt = nextCheck;
+  try {
+    const photo = await downloadProfilePhoto(a.view.webContents);
+    if (a.profilePhotoCheckAt !== nextCheck || a.status !== 'Linked' || !accounts.includes(a)) return;
+    if (a.profilePhoto !== photo) { a.profilePhoto = photo; broadcast(); }
+  } catch {
+    if (a.profilePhotoCheckAt === nextCheck) a.profilePhotoCheckAt = Date.now() + 30000;
+  }
+}
+
 async function addAccount() {
-  const id = accountIds[accounts.length];
-  if (!id) throw new Error(`Duet supports up to ${accountIds.length} accounts.`);
+  if (accounts.length >= accountLimit) throw new Error(`Duet supports up to ${accountLimit} accounts.`);
+  const id = accountId(nextAccountOrdinal);
   const a = accountSlot(id);
-  const previous = { selected, mode };
+  const previous = { selected, mode, nextAccountOrdinal };
   secureView(a);
   accounts.push(a);
+  nextAccountOrdinal += 1;
   selected = id;
   mode = 'single';
   try {
     saveSettings();
   } catch (error) {
     accounts.pop();
-    ({ selected, mode } = previous);
+    ({ selected, mode, nextAccountOrdinal } = previous);
     win.contentView.removeChildView(a.view);
     a.view.webContents.close();
     throw error;
@@ -225,6 +284,50 @@ async function addAccount() {
   layout();
   broadcast();
   await loadAccount(a);
+}
+
+async function confirmAccountRemoval(id) {
+  const a = account(id);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning', title: 'Delete account', message: `Delete “${a.label}” from Duet?`,
+    detail: 'This clears the saved sign-in on this computer. Your WhatsApp account and messages stay in WhatsApp.',
+    buttons: ['Cancel', 'Delete account'], cancelId: 0, defaultId: 0, noLink: true
+  });
+  if (response !== 1) return;
+
+  let accountSession;
+  await serial(() => {
+    const index = accounts.indexOf(a);
+    if (index < 0) return;
+    const previous = { selected, mode, panel };
+    const wasEnabled = a.agentEnabled;
+    a.agentEnabled = false;
+    accounts.splice(index, 1);
+    if (selected === id) selected = accounts[Math.min(index, accounts.length - 1)]?.id ?? null;
+    if (accounts.length < 2) mode = 'single';
+    if (!accounts.length) panel = false;
+    try {
+      saveSettings();
+    } catch (error) {
+      accounts.splice(index, 0, a);
+      a.agentEnabled = wasEnabled;
+      ({ selected, mode, panel } = previous);
+      throw error;
+    }
+
+    accountSession = a.view.webContents.session;
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(a.view);
+    a.view.webContents.close();
+    service.eventCursor.delete(id);
+    layout();
+    broadcast();
+  });
+  if (!accountSession) return;
+  bridgeQueue = bridgeQueue.catch(() => {}).then(() => configureBridge(accounts.some(a => a.agentEnabled)));
+  const results = await Promise.allSettled([bridgeQueue, accountSession.clearStorageData(), accountSession.clearCache()]);
+  for (const watch of service.store.data.watches.filter(w => w.account === id)) service.stopWatch(watch.id);
+  if (results.slice(1).some(result => result.status === 'rejected')) throw new Error('Account removed, but Duet could not clear all of its saved sign-in data.');
+  if (results[0].status === 'rejected') throw results[0].reason;
 }
 
 async function createWindow() {
@@ -253,6 +356,8 @@ async function createWindow() {
         const result = await evaluate(a, 'snapshot', { maxChars: 1000 });
         a.currentChat = result.currentChat;
         a.status = ({ linked: 'Linked', 'link-required': 'Scan QR to link', 'unsupported-browser': 'Browser compatibility error', loading: 'Loading WhatsApp' })[result.status] || 'Loading WhatsApp';
+        if (result.status === 'link-required') { a.profilePhoto = null; a.profilePhotoCheckAt = 0; }
+        void refreshProfilePhoto(a);
         if (result.status === 'unsupported-browser' && !a.retriedCompatibility) { a.retriedCompatibility = true; a.view.webContents.reloadIgnoringCache(); }
       } catch {}
     }
@@ -273,6 +378,28 @@ async function runSmoke() {
     runtime.call = (wc, action, args = {}) => wc.executeJavaScript(`(${wppAction.toString()})(${JSON.stringify(action)},${JSON.stringify(args)})`);
     const assert = require('node:assert/strict'), a = accounts[0];
     assert.deepEqual(state().accounts.map(a => a.id), ['a']);
+    const originalOpenExternal = shell.openExternal;
+    const opened = [];
+    shell.openExternal = async url => { opened.push(url); };
+    try {
+      for (const [target, url] of [['_blank', 'https://example.test/new'], ['_self', 'http://example.test/same']]) {
+        const wc = a.view.webContents;
+        await wc.executeJavaScript(`(() => {
+          const link = document.createElement('a');
+          link.target = ${JSON.stringify(target)};
+          link.href = ${JSON.stringify(url)};
+          document.body.append(link);
+          link.click();
+          link.remove();
+        })()`, true);
+        for (let attempt = 0; attempt < 100 && !opened.includes(url); attempt++) await new Promise(resolve => setTimeout(resolve, 25));
+        assert.equal(opened.at(-1), url);
+        assert.equal(wc.getURL(), accountPage);
+      }
+      assert.deepEqual(opened, ['https://example.test/new', 'http://example.test/same']);
+    } finally {
+      shell.openExternal = originalOpenExternal;
+    }
     await win.webContents.executeJavaScript(`new Promise((resolve, reject) => {
       const button = document.querySelector('#add-account');
       const observer = new MutationObserver(() => {
@@ -289,6 +416,33 @@ async function runSmoke() {
     assert.equal(selected, 'b');
     assert.equal(mode, 'single');
     accounts.forEach(a => { a.agentEnabled = false; a.status = 'Linked'; });
+    const png = await a.view.webContents.executeJavaScript(`(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 24;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#358b65';
+      context.fillRect(0, 0, 24, 24);
+      return canvas.toDataURL().split(',')[1];
+    })()`);
+    const photoSession = a.view.webContents.session;
+    const originalFetch = photoSession.fetch;
+    photoSession.fetch = async (url, options) => {
+      assert.equal(url, 'https://pps.whatsapp.net/synthetic-avatar.png');
+      assert.equal(options.credentials, 'omit');
+      return new Response(Buffer.from(png, 'base64'), { headers: { 'content-type': 'image/png' } });
+    };
+    try {
+      await refreshProfilePhoto(a);
+      assert.match(a.profilePhoto, /^data:image\/png;base64,/);
+      assert.equal(await win.webContents.executeJavaScript(`(async () => {
+        const photo = document.querySelector('[data-account="a"] .avatar-photo');
+        await photo.decode();
+        return !photo.hidden && photo.naturalWidth === 80 && document.querySelector('[data-account="b"] .avatar-photo').hidden;
+      })()`), true);
+      assert.equal((await dispatch('list_accounts', {})).some(metadata => 'profilePhoto' in metadata), false);
+    } finally {
+      photoSession.fetch = originalFetch;
+    }
     mode = 'split'; railCollapsed = false; layout();
     await setAccountAgent('a', true);
     assert.equal(JSON.parse(fs.readFileSync(configPath)).agentEnabled[0], true);
@@ -361,7 +515,58 @@ async function runSmoke() {
     await assert.rejects(() => localAction('addAccount'), /up to 4/);
     await localAction('mode', { mode: 'split' });
     assert.deepEqual(accounts.filter(a => a.view.getVisible()).map(a => a.id), ['c', 'd']);
-    fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify({ passed: true, checks: ['one initial account', 'sidebar supports four isolated sessions', 'persistent slots and selection', 'split layout with four accounts', 'persistent kill switch', 'unrestricted authorized fixture send', 'durable idempotency', 'draft send once', 'persistent task checkpoints', 'due events', 'latest cursor and changed_chats', 'save_contact dry run', 'full-height/collapsible layout', 'reply-only drawer', 'kill switch blocks reads and writes'] }, null, 2));
+    const removedSession = account('b').view.webContents.session;
+    const keptSession = account('c').view.webContents.session;
+    const cookie = { url: accountPage, name: 'duet-smoke-login', value: 'fixture' };
+    await Promise.all([removedSession.cookies.set(cookie), keptSession.cookies.set(cookie)]);
+    await setAccountAgent('b', true);
+    await setAccountAgent('c', true);
+    await localAction('select', { account: 'b' });
+    const originalShowMessageBox = dialog.showMessageBox;
+    try {
+      dialog.showMessageBox = async (_window, options) => {
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.buttons[1], 'Delete account');
+        return { response: 0 };
+      };
+      await localAction('removeAccount', { account: 'b' });
+      assert.equal(account('b').agentEnabled, true);
+      assert.equal((await removedSession.cookies.get({ name: cookie.name })).length, 1);
+      dialog.showMessageBox = async () => ({ response: 1 });
+      await win.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+        const item = document.querySelector('[data-account="b"]');
+        item.querySelector('.account-menu-toggle').click();
+        const button = item.querySelector('.delete-account');
+        if (!button || button.closest('.account-settings').hidden) return reject(new Error('The delete button is unavailable.'));
+        const observer = new MutationObserver(() => {
+          if (item.isConnected || button.disabled) return;
+          clearTimeout(timeout);
+          observer.disconnect();
+          resolve(true);
+        });
+        observer.observe(button, { attributes: true });
+        const timeout = setTimeout(() => { observer.disconnect(); reject(new Error('The dropdown did not delete account b.')); }, 5000);
+        button.click();
+      })`);
+      assert.equal(selected, 'c');
+      assert.equal(accounts.includes(a), true);
+      assert.equal((await removedSession.cookies.get({ name: cookie.name })).length, 0);
+      assert.equal((await keptSession.cookies.get({ name: cookie.name })).length, 1);
+      assert.deepEqual(readAccounts(dataDir).accounts.map(a => [a.id, a.agentEnabled]), [['a', false], ['c', true], ['d', false]]);
+      await localAction('addAccount');
+      assert.equal(selected, 'account-5');
+      assert.equal(account(selected).agentEnabled, false);
+      assert.notEqual(account(selected).view.webContents.session, removedSession);
+      for (const { id } of [...accounts]) await localAction('removeAccount', { account: id });
+      assert.deepEqual(readAccounts(dataDir).accounts, []);
+      assert.equal(readAccounts(dataDir).selected, null);
+      assert.equal(await win.webContents.executeJavaScript("!document.querySelector('#no-accounts').hidden && !document.querySelector('#add-account').hidden"), true);
+      await localAction('addAccount');
+      assert.deepEqual(readAccounts(dataDir).accounts.map(a => a.id), ['account-6']);
+    } finally {
+      dialog.showMessageBox = originalShowMessageBox;
+    }
+    fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify({ passed: true, checks: ['one initial account', 'open web links externally', 'sidebar profile photo and initials fallback', 'sidebar supports four isolated sessions', 'persistent slots and selection', 'split layout with four accounts', 'confirm and delete one isolated sign-in', 'never reuse a deleted account ID', 'add after deleting all accounts', 'persistent kill switch', 'unrestricted authorized fixture send', 'durable idempotency', 'draft send once', 'persistent task checkpoints', 'due events', 'latest cursor and changed_chats', 'save_contact dry run', 'full-height/collapsible layout', 'reply-only drawer', 'kill switch blocks reads and writes'] }, null, 2));
     fixtureServer.close(); app.exit(0);
   } catch (error) {
     fixtureServer?.close();

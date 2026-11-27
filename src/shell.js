@@ -72,6 +72,7 @@ function createAccount(a) {
   menu.onclick = () => setSettingsOpen(group, settings.hidden);
   settings.addEventListener('keydown', e => { if (e.key === 'Escape') { setSettingsOpen(group, false); menu.focus(); } });
   find('.account-card').onclick = () => action('select', { account: a.id });
+  find('.avatar-photo').onerror = event => { event.currentTarget.hidden = true; };
   find('.agent-toggle').id = `mcp-${a.id}`;
   find('.agent-label').htmlFor = `mcp-${a.id}`;
   find('.agent-toggle').onchange = async e => { const input = e.target; input.disabled = true; await action('agentAccess', { account: a.id, enabled: input.checked }); input.disabled = false; render(current); };
@@ -85,6 +86,19 @@ function createAccount(a) {
     if (e.key === 'Escape') { delete nameInput.dataset.dirty; nameInput.value = currentLabel(a.id); save.disabled = true; e.stopPropagation(); }
   };
   find('.reload').onclick = () => action('reload', { account: a.id });
+  const remove = find('.delete-account');
+  remove.onclick = async () => {
+    remove.disabled = true;
+    try {
+      if (await action('removeAccount', { account: a.id }) && !accountElements.has(a.id)) {
+        const target = accountElements.get(current.selected)?.querySelector('.account-card') || $('add-account');
+        target.focus();
+        toast('Account deleted from Duet.');
+      }
+    } finally {
+      remove.disabled = false;
+    }
+  };
   $('account-nav').append(group); accountElements.set(a.id, group); return group;
 }
 const currentLabel = id => current.accounts.find(a => a.id === id).label;
@@ -96,7 +110,15 @@ function renderAccount(s, a) {
   group.classList.toggle('selected', isSelected);
   group.classList.toggle('agent-enabled', a.agentEnabled);
   group.dataset.status = statusTone(a.status);
-  find('.avatar').textContent = monogram(a, s.accounts);
+  find('.avatar-initials').textContent = monogram(a, s.accounts);
+  const photo = find('.avatar-photo');
+  if (a.profilePhoto && photo.getAttribute('src') !== a.profilePhoto) {
+    photo.src = a.profilePhoto;
+    photo.hidden = false;
+  } else if (!a.profilePhoto) {
+    photo.hidden = true;
+    photo.removeAttribute('src');
+  }
   const card = find('.account-card');
   card.title = [a.label, a.status, a.agentEnabled ? 'MCP on' : '', prepared ? `${prepared} ${prepared === 1 ? 'thing needs' : 'things need'} you` : ''].filter(Boolean).join(' · ');
   card.setAttribute('aria-label', `Select ${a.label}`);
@@ -326,7 +348,7 @@ function render(s) {
   $('collapse-sidebar').setAttribute('aria-label', collapseLabel);
   $('collapse-sidebar').title = collapseLabel;
   $('agent-panel').hidden = !s.panel;
-  $('agent-panel').dataset.account = s.selected;
+  $('agent-panel').dataset.account = s.selected || '';
   $('open-panel').setAttribute('aria-expanded', String(s.panel));
   $('add-account').hidden = s.accounts.length >= s.accountLimit;
   document.querySelector('.view-controls').hidden = s.accounts.length < 2;
@@ -343,18 +365,26 @@ function render(s) {
   $('total-count').classList.toggle('has-items', total > 0);
   $('open-panel').title = total ? `Agent activity · ${total} ${total === 1 ? 'needs' : 'need'} you` : 'Agent activity';
   $('version').textContent = `v${s.version}`;
+  for (const [id, group] of accountElements) {
+    if (!s.accounts.some(a => a.id === id)) { group.remove(); accountElements.delete(id); }
+  }
   for (const a of s.accounts) renderAccount(s, a);
   const selected = s.accounts.find(a => a.id === s.selected);
+  $('no-accounts').hidden = Boolean(selected);
+  $('selected-settings').disabled = !selected;
+  $('open-panel').disabled = !selected;
+  placeToast();
+  if (!selected) return;
   $('selected-settings').title = `Settings for ${selected.label}`;
   $('selected-settings').setAttribute('aria-label', `Settings for ${selected.label}`);
   $('reply-account').textContent = selected.label;
-  placeToast();
   renderDrafts(s, selected);
 }
 
 async function openSelectedSettings() {
   if (!await action('sidebar', { collapsed: false })) return;
   const group = accountElements.get(current.selected);
+  if (!group) return;
   setSettingsOpen(group, true);
   group.querySelector('.account-settings').scrollIntoView({ block: 'nearest' });
   group.querySelector('.agent-toggle').focus();

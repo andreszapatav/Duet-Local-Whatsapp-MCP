@@ -275,6 +275,7 @@ button:disabled { cursor: not-allowed; opacity: .42; }
   transition: background-color var(--med), color var(--med);
 }
 .account-group.selected .avatar { background: var(--acc); color: var(--acc-ink); box-shadow: none; }
+.avatar-photo { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 /* MCP access on: a small live dot on the avatar. */
 .agent-enabled .avatar::after {
   content: '';
@@ -533,6 +534,9 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 /* 9. Workspace ------------------------------------------------------------- */
 .workspace { position: absolute; inset: 0 0 0 var(--rail-width); }
 body.panel-open .workspace { right: var(--drawer-width); }
+#no-accounts { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; color: var(--muted); }
+.delete-account.text-button { color: #f2a3a3; }
+.delete-account.text-button:hover:not(:disabled) { background: rgb(242 163 163 / .09); color: #ffd2d2; }
 
 /* 10. Drawer: prepared replies --------------------------------------------- */
 .agent-panel {

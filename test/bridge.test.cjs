@@ -30,11 +30,14 @@ test('MCP SDK client negotiates tools and forwards explicit account through the 
     const listed = await client.listTools();
     assert.equal(listed.tools.length, 39);
     assert.match(client.getInstructions(), /FULL ACCESS kill switch/);
+    assert.match(client.getInstructions(), /match the user's writing style in that specific chat/);
     assert.equal(listed.tools.some(t => /eval|javascript|authorize/.test(t.name)), false);
     const result = await client.callTool({ name: 'read_current_chat', arguments: { account: 'b' } });
     assert.equal(JSON.parse(result.content[0].text).account, 'b');
     const fourth = await client.callTool({ name: 'read_current_chat', arguments: { account: 'd' } });
     assert.equal(JSON.parse(fourth.content[0].text).account, 'd');
+    const replacement = await client.callTool({ name: 'read_current_chat', arguments: { account: 'account-5' } });
+    assert.equal(JSON.parse(replacement.content[0].text).account, 'account-5');
     const bad = await client.callTool({ name: 'read_current_chat', arguments: { account: 'e' } });
     assert.equal(bad.isError, true);
   } finally { await client.close(); await bridge.close(); fs.rmSync(dir, { recursive: true }); }
