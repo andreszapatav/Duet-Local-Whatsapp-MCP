@@ -7,6 +7,7 @@ export function packageOptions({ platform = process.platform, arch = process.arc
   return {
     dir: path.resolve(import.meta.dirname, '..'), name: 'WhatsApp-Duet', platform, arch,
     out: path.resolve(out), overwrite: false, asar: true,
+    icon: path.resolve(import.meta.dirname, '../assets', platform === 'win32' ? 'duet-orbit.ico' : 'duet-orbit.icns'),
     ignore: [/^[/\\](release|test|scripts|\.duet-data|\.git|work|outputs)([/\\]|$)/, /\.log$/],
     executableName: 'WhatsApp-Duet',
     appCopyright: 'Independent local tool; not affiliated with WhatsApp or Meta.',

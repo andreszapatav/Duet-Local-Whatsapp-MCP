@@ -12,6 +12,7 @@ const { profileDirectory, browserUserAgent } = require('./platform.cjs');
 const { accountIds, accountLimit, accountId, accountSlot, readAccounts, visibleAccounts } = require('./accounts.cjs');
 const smoke = process.argv.includes('--smoke-test');
 const background = process.argv.includes('--background');
+const appIcon = path.join(__dirname, '../assets/duet-orbit.png');
 const runtime = new WhatsAppRuntime();
 let service;
 const profile = profileDirectory({ packaged: app.isPackaged, executable: app.getPath('exe'), sourceRoot: path.resolve(__dirname, '..'), appData: app.getPath('appData') });
@@ -49,7 +50,7 @@ function saveSettings() {
 function notifyUser({ title, body, account: accountId } = {}) {
   try {
     if (!Notification.isSupported()) return;
-    const note = new Notification({ title: String(title || 'Duet').slice(0, 120), body: String(body || '').slice(0, 300), silent: false });
+    const note = new Notification({ title: String(title || 'Duet').slice(0, 120), body: String(body || '').slice(0, 300), icon: appIcon, silent: false });
     note.on('click', () => {
       if (!win || win.isDestroyed() || !accounts.length) return;
       if (accounts.some(a => a.id === accountId)) selected = accountId;
@@ -332,7 +333,7 @@ async function confirmAccountRemoval(id) {
 
 async function createWindow() {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
-  win = new BrowserWindow({ title: 'Duet · WhatsApp workspace', width: Math.min(1580, workArea.width), height: Math.min(980, workArea.height), minWidth: 1120, minHeight: 680, backgroundColor: '#101718', autoHideMenuBar: true, show: !smoke && !background, skipTaskbar: background, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ title: 'Duet · WhatsApp workspace', icon: appIcon, width: Math.min(1580, workArea.width), height: Math.min(980, workArea.height), minWidth: 1120, minHeight: 680, backgroundColor: '#101718', autoHideMenuBar: true, show: !smoke && !background, skipTaskbar: background, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   // macOS relies on the Edit menu for native Command-C/V/A shortcuts.
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }
@@ -378,6 +379,12 @@ async function runSmoke() {
     runtime.call = (wc, action, args = {}) => wc.executeJavaScript(`(${wppAction.toString()})(${JSON.stringify(action)},${JSON.stringify(args)})`);
     const assert = require('node:assert/strict'), a = accounts[0];
     assert.deepEqual(state().accounts.map(a => a.id), ['a']);
+    assert.equal(nativeImage.createFromPath(appIcon).isEmpty(), false);
+    assert.equal(await win.webContents.executeJavaScript(`(async () => {
+      const logo = document.querySelector('.brand img');
+      await logo.decode();
+      return logo.naturalWidth > 0 && logo.src.endsWith('/assets/duet-orbit.svg');
+    })()`), true);
     const originalOpenExternal = shell.openExternal;
     const opened = [];
     shell.openExternal = async url => { opened.push(url); };

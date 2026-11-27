@@ -14,6 +14,9 @@ const bundle = path.join(folder, 'WhatsApp-Duet.app');
 const resources = mac ? path.join(bundle, 'Contents/Resources') : path.join(folder, 'resources');
 const executable = mac ? path.join(bundle, 'Contents/MacOS/WhatsApp-Duet') : path.join(folder, 'WhatsApp-Duet.exe');
 const files = listPackage(path.join(resources, 'app.asar'));
+for (const icon of ['duet-orbit.svg', 'duet-orbit.png']) {
+  assert(files.some(file => file.replaceAll('\\', '/') === `/assets/${icon}`), `Packaged app is missing ${icon}`);
+}
 if (mac) {
   const header = fs.readFileSync(executable).subarray(0, 8);
   assert.equal(header.readUInt32LE(0), 0xfeedfacf, 'Expected a native 64-bit Mach-O executable');
@@ -22,6 +25,7 @@ if (mac) {
   const plist = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path.join(bundle, 'Contents/Info.plist')], { encoding: 'utf8' }));
   assert(plist.NSCameraUsageDescription && plist.NSMicrophoneUsageDescription, 'Camera and microphone usage descriptions required');
   assert.equal(plist.CFBundleIdentifier, 'local.whatsapp.duet');
+  assert(fs.readFileSync(path.join(resources, `${path.parse(plist.CFBundleIconFile).name}.icns`)).subarray(0, 4).equals(Buffer.from('icns')), 'Expected a bundled macOS icon');
 }
 assert(!files.some(p => /^[/\\]\.duet-data([/\\]|$)/.test(p)), 'Private session files must not be packaged');
 assert(!files.some(p => /^[/\\]node_modules[/\\]electron([/\\]|$)/.test(p)), 'Development Electron package must not be shipped');

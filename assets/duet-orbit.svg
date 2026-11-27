@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Duet orbit</title>
+  <desc id="description">A green WhatsApp chat bubble surrounded by two electron orbits.</desc>
+  <g fill="none" stroke="#368165" stroke-width="6">
+    <ellipse cx="256" cy="256" rx="205" ry="109" transform="rotate(35 256 256)"/>
+    <ellipse cx="256" cy="256" rx="205" ry="109" transform="rotate(-35 256 256)"/>
+  </g>
+  <g fill="#146545" stroke="#fff" stroke-width="4">
+    <circle cx="63.4" cy="218.7" r="12" transform="rotate(35 256 256)"/>
+    <circle cx="342.6" cy="354.8" r="12" transform="rotate(-35 256 256)"/>
+  </g>
+  <path fill="#169f53" stroke="#fff" stroke-width="8" stroke-linejoin="round" d="M256 142a108 108 0 1 1-51 203l-62 17 17-62a108 108 0 0 1 96-158Z"/>
+  <path fill="#fff" transform="translate(130 123) scale(.5)" d="M181 143c-7 0-12 3-17 8-9 9-21 22-21 45 0 27 21 63 56 98 34 34 72 55 100 55 21 0 37-9 49-23 6-7 11-16 11-24 0-5-3-8-8-11l-51-25c-7-4-12-3-17 3l-17 21c-25-10-52-36-63-61l17-19c5-6 6-11 3-18l-19-42c-2-5-6-7-12-7Z"/>
+</svg>

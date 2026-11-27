@@ -202,10 +202,8 @@ button:disabled { cursor: not-allowed; opacity: .42; }
   height: 64px;
   padding: 0 12px 0 20px;
 }
-.brand { display: flex; align-items: center; gap: 9px; }
-.mark { display: flex; gap: 3px; width: 22px; height: 23px; transform: rotate(-13deg); }
-.mark i { display: block; width: 9px; height: 21px; border-radius: 5px; background: var(--mint); }
-.mark i + i { height: 16px; margin-top: 5px; background: var(--sand); }
+.brand { display: flex; align-items: center; gap: 5px; }
+.mark { display: block; flex: none; width: 36px; height: 36px; }
 .brand-word { font: 600 24px/1 var(--font-display); letter-spacing: -.045em; }
 .brand-dot { color: var(--mint); }
 .collapse-sidebar .chev { transform-box: fill-box; transform-origin: center; transition: transform var(--med) var(--ease); }

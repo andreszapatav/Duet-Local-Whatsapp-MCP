@@ -1,5 +1,7 @@
 # Duet
 
+<img src="assets/duet-orbit.svg" alt="" width="72" height="72">
+
 I started Duet because I wanted two WhatsApp accounts in one window. Duet opens WhatsApp Web in a desktop app and gives agents like Claude Code and Codex a local connection through MCP, the Model Context Protocol. Ask your agent to find an address buried in last month's messages, catch you up on a busy group chat, or draft a reply for you to read before it goes out.
 
 If you're waiting for a reply, Duet can check the chat for you while the app is running and that account has MCP access on. It waits briefly after the last message so a few quick replies arrive together, then passes them to the waiting agent. If nobody is waiting, Duet can notify you or start a configured agent, depending on how the watch was set up. You can see or stop watches in the **Agent activity** drawer.
