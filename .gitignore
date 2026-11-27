@@ -1,0 +1,6 @@
+node_modules/
+release/
+.duet-data/
+*.log
+mac-mcp-config.json
+work/

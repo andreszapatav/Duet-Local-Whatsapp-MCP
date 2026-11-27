@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'">
+<title>Duet · WhatsApp workspace</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+
+<!-- Left rail: passive settings and account controls (216px, 64px collapsed). -->
+<aside class="rail" aria-label="Duet sidebar">
+  <header class="rail-head">
+    <div class="brand"><div class="mark" aria-hidden="true"><i></i><i></i></div><span class="brand-word">duet<span class="brand-dot">.</span></span></div>
+    <button id="collapse-sidebar" class="collapse-sidebar icon-button" aria-label="Collapse sidebar" title="Collapse sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9 4.5v15"/><path class="chev" d="m15.5 9.5-2.5 2.5 2.5 2.5"/></svg></button>
+  </header>
+
+  <div class="rail-scroll">
+    <div class="eyebrow section-label">Accounts</div>
+    <nav id="account-nav" aria-label="WhatsApp accounts"></nav>
+    <button id="add-account" class="nav-item add-account" type="button" aria-label="Add WhatsApp account" title="Add WhatsApp account" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="button-label">Add account</span></button>
+
+    <div class="view-controls" hidden>
+      <div class="eyebrow section-label">Layout</div>
+      <div class="layout-switch" role="group" aria-label="View layout">
+        <button id="split-mode" title="Split: two accounts side by side"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15"/></svg><span class="button-label">Split</span></button>
+        <button id="single-mode" title="Focus: only the selected account"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><rect x="7.5" y="8.5" width="9" height="7" rx="1"/></svg><span class="button-label">Focus</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="rail-bottom">
+    <button id="open-panel" class="replies-nav nav-item" aria-expanded="false" aria-controls="agent-panel" title="Agent activity"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3.5v-15.5a2 2 0 0 1 1-2Z"/><path d="M8 9.5h8M8 13.5h5"/></svg><span class="button-label">Agent activity</span><span id="total-count" class="count">0</span></button>
+    <button id="selected-settings" class="settings-nav nav-item" title="Selected account settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="button-label">Account settings</span></button>
+    <div class="rail-status"><span id="agent-indicator" class="small-dot" aria-hidden="true"></span><span id="agent-status">MCP access off</span><span id="version" class="version"></span></div>
+  </div>
+</aside>
+
+<main class="workspace" aria-label="WhatsApp account views"></main>
+
+<!-- Right drawer: agent activity (drafts, watches, actions) for the selected account only. -->
+<aside id="agent-panel" class="agent-panel" aria-labelledby="panel-title" hidden>
+  <header class="panel-top">
+    <div class="panel-heading">
+      <div id="reply-account" class="account-chip">Current account</div>
+      <h1 id="panel-title">Agent activity <span id="draft-count" class="count">0</span></h1>
+    </div>
+    <button id="close-panel" class="icon-button" aria-label="Close agent activity" title="Close agent activity"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg></button>
+  </header>
+  <div class="panel-scroll"><div id="drafts"></div></div>
+</aside>
+
+<template id="account-template">
+  <section class="account-group">
+    <div class="account-row">
+      <button class="account-card"><span class="avatar" aria-hidden="true"></span><span class="account-text"><span class="account-label"></span><span class="account-state"></span></span><span class="account-draft-count count" hidden></span></button>
+      <button class="account-menu-toggle" aria-expanded="false" title="Account settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+    </div>
+    <div class="account-settings" hidden>
+      <div class="settings-section">
+        <div class="setting-row">
+          <label class="setting-label agent-label"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5v4m6-4v4M7 7.5h10v3.5a5 5 0 0 1-10 0Z"/><path d="M12 16v4.5"/></svg>MCP access</label>
+          <label class="switch"><input class="agent-toggle" type="checkbox"><span aria-hidden="true"></span></label>
+        </div>
+        <p class="fine access-note">Agent access is off for this account.</p>
+        <button class="copy-config quiet-button full" title="Copy the MCP configuration for your agent"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>Copy MCP config</button>
+      </div>
+      <div class="settings-section">
+        <div class="eyebrow">Current conversation</div>
+        <div class="current-chat"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.3A7.5 7.5 0 1 1 20 11.5Z"/></svg><span class="current-chat-name"></span></div>
+        <p class="fine">Full access applies across conversations. Your MCP switch is the kill switch.</p>
+      </div>
+      <div class="settings-section">
+        <label class="field-label name-label"><span>Account name</span><input class="name-input" maxlength="28" spellcheck="false"></label>
+        <div class="setting-actions">
+          <button class="save-name text-button" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9"/></svg>Save name</button>
+          <button class="reload text-button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>Reload</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="shell.js"></script>
+</body>
+</html>

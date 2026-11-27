@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px sans-serif;background:#111b21;color:white;padding:24px}#pane-side{float:left;width:160px}#main{margin-left:180px}header,footer{padding:20px;background:#202c33}[contenteditable]{background:#2a3942;padding:20px;min-height:30px}button{margin-top:10px;padding:10px}</style></head><body><div id="pane-side"><div role="row"><span title="Test Contact">Test Contact</span><p>Local test fixture</p></div></div><div id="main"><header><span title="Test Contact">Test Contact</span></header><div id="messages">This is a local test. No WhatsApp messages are sent.</div><footer><div contenteditable="true" role="textbox"></div><button id="send"><span data-icon="send">Send (test only)</span></button></footer></div><script>window.sentMessages=[];document.querySelector('#send').onclick=()=>{const e=document.querySelector('[contenteditable]');window.sentMessages.push(e.innerText);document.querySelector('#messages').append(document.createTextNode(e.innerText));e.innerText='';};</script></body></html>
+<script>
+(() => {
+  const listeners = new Map();
+  const records = [{id:'false_100@c.us_fixture1',from:'100@c.us',to:'999@c.us',type:'chat',body:'Initial fixture history',t:1700000000,ack:3}];
+  const chats = [{id:'100@c.us',name:'Test Contact',unreadCount:1},{id:'200@g.us',name:'Test Group',isGroup:true,unreadCount:0}];
+  const emit = (name, data) => (listeners.get(name)||[]).forEach(fn=>fn(data));
+  const sent = async (chatId, body) => {
+    const m = {id:`true_${chatId}_fixture${records.length+1}`,from:'999@c.us',to:chatId,fromMe:true,type:'chat',body,t:Date.now()/1000,ack:1};
+    records.push(m); window.sentMessages.push(body); emit('chat.new_message',m); return {id:m.id,ack:1};
+  };
+  window.WPP = {
+    isReady:true,version:'fixture',on:(name,fn)=>{listeners.set(name,[...(listeners.get(name)||[]),fn]);},
+    conn:{isAuthenticated:()=>true,getMyUserId:()=>'999@c.us'},
+    chat:{
+      list:async options=>chats.filter(c=>!options.onlyGroups||c.isGroup),get:async id=>chats.find(c=>c.id===id)||{id,name:id},
+      getMessages:async(id,options)=>{let found=records.filter(m=>m.from===id||m.to===id);if(options.id){const index=found.findIndex(m=>m.id===options.id);found=options.direction==='after'?found.slice(index+1):found.slice(0,index);}return found.slice(-(options.count||50));},
+      sendTextMessage:sent,sendFileMessage:async(id,data,options)=>sent(id,options.caption||options.filename),
+      getMessageACK:async()=>({ack:3,fromMe:true,deliveryRemaining:0,readRemaining:0,playedRemaining:0,participants:[{wid:'100@c.us',deliveredAt:1,readAt:2}]}),
+      downloadMedia:async()=>new Blob(['fixture-media'],{type:'text/plain'}),
+      openChatBottom:async()=>true,
+      editMessage:async(id,body)=>({id,ack:1}),deleteMessage:async()=>({isDeleted:true}),sendReactionToMessage:async()=>({sendMsgResult:'OK'}),forwardMessages:async()=>[],
+      markIsRead:async()=>true,markIsUnread:async()=>true,archive:async()=>true,unarchive:async()=>true,pin:async()=>true,unpin:async()=>true,mute:async()=>true,unmute:async()=>true,delete:async()=>true
+    },
+    contact:{list:async()=>[{id:'100@c.us',name:'Test Contact'}],queryWidExists:async id=>({wid:id})},
+    group:{getParticipants:async()=>[{id:'100@c.us',isAdmin:true}],create:async()=>({gid:'201@g.us'}),getInviteCode:async()=>'fixture-invite'},
+    whatsapp:{Wid:class{constructor(value){this._serialized=value;}},msgFindSearch:async({searchTerm})=>({messages:records.filter(m=>m.body.includes(searchTerm)),eof:true,canceled:false})}
+  };
+  window.fixtureReceive=()=>emit('chat.new_message',{id:'false_100@c.us_newfixture',from:'100@c.us',to:'999@c.us',body:'New fixture message',type:'chat',t:Date.now()/1000});
+})();
+</script>

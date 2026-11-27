@@ -1,0 +1,30 @@
+{
+  "name": "whatsapp-duet",
+  "productName": "WhatsApp Duet",
+  "version": "0.3.1",
+  "private": true,
+  "description": "Up to four isolated WhatsApp Web sessions with a local, permission-scoped agent interface.",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "smoke": "node scripts/smoke.mjs",
+    "mcp": "node src/mcp.mjs",
+    "package": "node scripts/package.mjs",
+    "package:mac": "node scripts/package.mjs --platform=darwin --arch=arm64",
+    "verify:packaged": "node scripts/verify-packaged.mjs",
+    "setup:mac": "node scripts/setup-mac.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@wppconnect/wa-js": "4.8.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.2.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
