@@ -1,4 +1,4 @@
-# Duet on an M3 MacBook Air
+# Duet on Apple Silicon
 
 This is a source handoff for a native Apple Silicon build. It contains no linked WhatsApp accounts, messages, credentials, installed dependencies or Windows binaries. Link your own accounts after installation. This app is independent of WhatsApp and Meta.
 
@@ -6,7 +6,7 @@ The shared application tests and Windows Electron fixture have passed. **A Mac b
 
 ## Ask Codex to set it up
 
-Extract the ZIP to a local folder outside Google Drive (for example `~/Documents/WhatsApp-Duet`), open that folder in Codex, and give it this request:
+Clone or extract the source to a local folder outside Google Drive, open it in Codex, and give it this request.
 
 > Set up this Duet source package on my Apple Silicon Mac. Read MAC_SETUP.md first. Check native arm64 Node, install the locked dependencies, run tests and the isolated Electron smoke fixture, build and verify the Mac app, then install it with setup:mac. Register the generated mac-mcp-config.json in my Codex MCP settings while preserving my existing configuration. Open Duet and wait for me to link my own WhatsApp and enable the account's MCP access switch. Then verify account_status, chat search and message reading without sending anything. Report any failure accurately. Do not disable Gatekeeper, SIP or Electron's sandbox, copy another person's profile, or enable MCP access by editing settings. Do not send messages, delete anything, or change group membership without my explicit instruction.
 
@@ -34,7 +34,7 @@ The first command must say `darwin arm64` and a supported Node version. `npm ci`
 
 The fixture uses synthetic accounts in a temporary profile, contacts no real WhatsApp service and sends no real messages. It checks account isolation, history/search, media, durable workflows and kill switches. A test run must exit successfully and print `passed: true`.
 
-`package:mac` creates `release/WhatsApp-Duet-darwin-arm64/WhatsApp-Duet.app`. It signs locally and fails if signing fails. Existing release folders are not overwritten. `verify:packaged` checks the native executable architecture, strict code signature, camera/microphone descriptions, exclusion of private data and packaged MCP handshake with all 32 tools. It keeps both test access switches off and does not launch or read the real profile.
+`package:mac` creates `release/WhatsApp-Duet-darwin-arm64/WhatsApp-Duet.app`. It signs locally and fails if signing fails. Existing release folders are not overwritten. `verify:packaged` checks the native architecture, strict code signature, camera and microphone descriptions, exclusion of private data, and the packaged MCP tool list. It checks one disabled account in an isolated profile.
 
 `setup:mac` installs into `~/Applications/WhatsApp-Duet.app`, verifies the copied signature and writes `mac-mcp-config.json` with paths specific to this Mac. It refuses to replace an existing app or configuration file. It does not change Codex settings, link WhatsApp or enable agent access.
 
@@ -52,9 +52,9 @@ The installed Electron executable runs the MCP server itself, so a terminal Node
 
 ## First use and final verification
 
-1. Open `~/Applications/WhatsApp-Duet.app`. Each account starts unlinked and its MCP switch starts off. Link one or both slots using WhatsApp on your own phone: Settings > Linked devices > Link a device.
+1. Open `~/Applications/WhatsApp-Duet.app`. A fresh profile starts with one unlinked account and MCP access off. Link it from **Settings > Linked devices > Link a device** in WhatsApp on your phone. Use **+ Add account** in the sidebar for additional numbers.
 2. Confirm manual chat browsing and text entry, Command-C/V/A, resizing, split/single view and the collapsible sidebar. The initial window fits the display work area.
-3. Enable the intended account's MCP access switch manually. Ask Codex to call `list_accounts`, then `account_status` for that exact account. Confirm `ready` and the expected self ID, then search/read a chat you choose. An unused second account can remain unlinked and disabled.
+3. Enable the intended account's MCP access switch manually. Ask Codex to call `list_accounts`, then `account_status` for that exact account. Confirm `ready` and the expected self ID, then search or read a chat you choose.
 4. Quit Duet and ask Codex to read that same enabled account. Confirm the installed app starts in the background and the account stays linked. With all MCP switches off, account operations must be denied and must not relaunch the app. Metadata from `list_accounts` can still be available.
 5. Try a voice note, camera permission, notifications and any calling functionality you need. macOS may request Camera/Microphone permissions. If denied, adjust System Settings > Privacy & Security for Duet, then restart it. These integrations require real-device checks and are not established by the synthetic fixture.
 6. Only if you explicitly want a send test, choose your own self-chat and authorize the exact test. Ordinary setup/read verification must send nothing.

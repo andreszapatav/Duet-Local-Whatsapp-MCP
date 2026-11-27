@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import protocol from '../src/protocol.cjs';
 
 const mac = process.platform === 'darwin';
 const folder = path.resolve(process.env.DUET_PACKAGE_DIR || `release/WhatsApp-Duet-${process.platform}-${process.arch}`);
@@ -26,13 +27,15 @@ assert(!files.some(p => /^[/\\]\.duet-data([/\\]|$)/.test(p)), 'Private session 
 assert(!files.some(p => /^[/\\]node_modules[/\\]electron([/\\]|$)/.test(p)), 'Development Electron package must not be shipped');
 const client = new Client({ name: 'packaged-duet-test', version: '1.0' });
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'duet-mcp-'));
-fs.writeFileSync(path.join(temporary, 'settings.json'), JSON.stringify({agentEnabled:[false,false]}));
+fs.writeFileSync(path.join(temporary, 'settings.json'), JSON.stringify({ agentEnabled: [false] }));
 try {
   await client.connect(new StdioClientTransport({ command: executable, args: [path.join(resources, 'app.asar/src/mcp.mjs')], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DUET_DISCOVERY: path.join(temporary, 'agent-connection.json') } }));
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 32);
+  assert.deepEqual(tools.tools.map(tool => tool.name).sort(), protocol.definitions.map(tool => tool.name).sort());
   assert.match(client.getInstructions(), /FULL ACCESS kill switch/);
   const result = await client.callTool({ name: 'list_accounts', arguments: {} });
   assert.equal(result.isError, undefined, 'Disabled-account metadata remains readable without starting Duet');
-  console.log('Packaged MCP handshake passed; 32 tools; global instructions; private session data excluded; disabled metadata readable.');
+  const accounts = JSON.parse(result.content[0].text);
+  assert.deepEqual(accounts.map(({ id, agentEnabled }) => ({ id, agentEnabled })), [{ id: 'a', agentEnabled: false }]);
+  console.log(`Packaged MCP handshake passed with ${tools.tools.length} tools, global instructions, and one disabled account in an isolated profile. Private session data excluded.`);
 } finally { await client.close(); fs.rmSync(temporary, { recursive: true, force: true }); }
