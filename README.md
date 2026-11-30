@@ -8,12 +8,12 @@ If you're waiting for a reply, Duet can check the chat for you while the app is 
 
 ## Get started
 
-You can hand your agent the [install guide](https://whatsapp.gvridi.com/install.md) or build from this repository yourself. You'll need Git and Node.js 22.12 or newer.
+You can hand your agent the [install guide](https://whatsapp.gvridi.com/install.txt) or build from this repository yourself. You'll need Git and Node.js 22.12 or newer.
 
 ### Windows
 
 ```powershell
-git clone https://github.com/gvridi/duet.git
+git clone https://github.com/gvridi/Duet-Local-Whatsapp-MCP.git duet
 cd duet
 npm ci
 npm test
