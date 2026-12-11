@@ -75,7 +75,20 @@ function layout() {
 }
 async function configureBridge(enabled) {
   bridgeEnabled = enabled;
-  if (enabled && !bridge) bridge = await startBridge(discovery, (tool, args, gone) => ['wait_events', 'wait_watch'].includes(tool) ? dispatch(tool, args, gone) : serial(() => { if (gone?.()) throw new Error('The caller went away before this request ran; it was not run.'); return dispatch(tool, args); }));
+  if (enabled && !bridge) bridge = await startBridge(discovery, async (tool, args, gone) => {
+    if (['list_accounts', 'wait_events', 'wait_watch'].includes(tool)) return dispatch(tool, args, gone);
+    const parsed = parseTool(tool, args);
+    if (service?.needsReadReady(tool, parsed)) {
+      assertAgentAccess();
+      const a = account(parsed.account);
+      assertAgentAccess(a);
+      await service.waitForReadReady(a, gone);
+    }
+    return serial(() => {
+      if (gone?.()) throw new Error('The caller went away before this request ran; it was not run.');
+      return dispatch(tool, args, gone);
+    });
+  });
   else if (!enabled && bridge) { const old = bridge; bridge = null;  await old.close(); }
   broadcast();
 }
@@ -377,6 +390,7 @@ async function runSmoke() {
     accountPage = `http://127.0.0.1:${fixtureServer.address().port}/`;
     await Promise.all(accounts.map(loadAccount));
     runtime.call = (wc, action, args = {}) => wc.executeJavaScript(`(${wppAction.toString()})(${JSON.stringify(action)},${JSON.stringify(args)})`);
+    runtime.readiness = undefined;
     const assert = require('node:assert/strict'), a = accounts[0];
     assert.deepEqual(state().accounts.map(a => a.id), ['a']);
     assert.equal(nativeImage.createFromPath(appIcon).isEmpty(), false);

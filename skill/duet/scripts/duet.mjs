@@ -50,7 +50,7 @@ async function call(name, args) {
   }
   const info = JSON.parse(fs.readFileSync(location.discovery, 'utf8'));
   if (!Number.isInteger(info.port) || info.port < 1 || info.port > 65535 || !/^[a-f0-9]{64}$/.test(info.token)) throw new Error('Invalid Duet connection descriptor.');
-  const response = await fetch(`http://127.0.0.1:${info.port}/tool`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${info.token}` }, body: JSON.stringify({ tool: name, args }), signal: AbortSignal.timeout(65000) });
+  const response = await fetch(`http://127.0.0.1:${info.port}/tool`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${info.token}` }, body: JSON.stringify({ tool: name, args }), signal: AbortSignal.timeout(110000) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Duet request failed');
   return result.result;

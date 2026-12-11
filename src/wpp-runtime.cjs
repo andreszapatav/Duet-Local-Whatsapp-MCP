@@ -86,12 +86,206 @@ async function wppAction(action, args = {}) {
     return { ready: mainReady, authenticated: W.conn.isAuthenticated(), mainReady, mainLoaded: W.conn.isMainLoaded?.() ?? null, historySync: W.conn.getHistorySyncProgress?.() ?? null, visibility: document.visibilityState, selfId: id(selfLid() || W.conn.getMyUserId()), integrationVersion: W.version, searchEngine: capabilities['whatsapp.msgFindSearch'] ? 'indexed' : 'history-scan', capabilities };
   }
   if (W.conn.isMainReady && !W.conn.isMainReady()) throw new Error('WhatsApp is still downloading/synchronizing this account. Check account_status; do not interpret an empty chat index as a complete result.');
-  if (action === 'list_chats' || action === 'search_chats') {
+  if (action === 'list_chats') {
     const all = (await invoke('chat.list', { onlyGroups: args.groupsOnly || undefined, onlyWithUnreadMessage: args.unreadOnly || undefined })).map(chat);
-    const query = text(args.query).toLocaleLowerCase();
-    const filtered = query ? all.filter(c => `${c.title} ${c.id}`.toLocaleLowerCase().includes(query)) : all;
     const offset = args.offset || 0, limit = Math.min(args.limit || 50, 500);
-    return { chats: filtered.slice(offset, offset + limit), total: filtered.length, nextOffset: offset + limit < filtered.length ? offset + limit : null, note: 'WhatsApp-synced chat index; not limited to visible rows.' };
+    return { chats: all.slice(offset, offset + limit), total: all.length, nextOffset: offset + limit < all.length ? offset + limit : null, note: 'WhatsApp-synced chat index; not limited to visible rows.' };
+  }
+  if (action === 'search_chats') {
+    const prop = (obj, key) => { try { return obj?.[key]; } catch { return undefined; } };
+    const stripBidi = value => text(value).replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+    const foldText = value => stripBidi(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+    const onlyDigits = value => text(value).replace(/\D/g, '');
+    const isPhoneShaped = value => /^[\d\s+().\-/\u2010-\u2015\u2212]+$/.test(stripBidi(value).trim());
+    const phoneForms = (value, stripCountry = false) => {
+      const d = onlyDigits(value);
+      const full = new Set(), national = new Set();
+      if (d.length < 3 || d.length > 20) return { full, national };
+      full.add(d);
+      if (d.startsWith('00') && d.length > 8) full.add(d.slice(2));
+      if (d.startsWith('011') && d.length > 9) full.add(d.slice(3));
+      for (const v of [...full]) {
+        if (/^521\d{10}$/.test(v)) { full.add(`52${v.slice(3)}`); if (stripCountry) national.add(v.slice(3)); }
+        else if (/^52\d{10}$/.test(v)) { full.add(`521${v.slice(2)}`); if (stripCountry) national.add(v.slice(2)); }
+        else if (/^549\d{10}$/.test(v)) { full.add(`54${v.slice(3)}`); if (stripCountry) national.add(v.slice(3)); }
+        else if (/^54\d{10}$/.test(v)) { full.add(`549${v.slice(2)}`); if (stripCountry) national.add(v.slice(2)); }
+        if (v.startsWith('0') && v.length >= 7) {
+          const trimmed = v.replace(/^0+/, '');
+          if (trimmed.length >= 6) full.add(trimmed);
+        }
+      }
+      return { full, national };
+    };
+    const wordStart = (haystack, needle) => {
+      if (!haystack || !needle) return false;
+      let idx = haystack.indexOf(needle);
+      while (idx !== -1) {
+        if (idx === 0 || !/[\p{L}\p{N}]/u.test(haystack[idx - 1])) return true;
+        idx = haystack.indexOf(needle, idx + 1);
+      }
+      return false;
+    };
+    const rawQuery = text(args.query).trim();
+    const foldedQuery = foldText(rawQuery);
+    const rawQueryLower = rawQuery.toLocaleLowerCase();
+    const offset = args.offset || 0, limit = Math.min(args.limit || 50, 500);
+    if (!foldedQuery) return { chats: [], total: 0, nextOffset: null, note: 'WhatsApp-synced chat index; not limited to visible rows.' };
+    const queryDigits = onlyDigits(rawQuery);
+    const phoneQuery = isPhoneShaped(rawQuery) && queryDigits.length >= 3;
+    const queryPhones = phoneQuery ? phoneForms(rawQuery, false).full : new Set();
+    const tokens = foldedQuery.split(' ').filter(Boolean);
+    const rawChats = await invoke('chat.list', { onlyGroups: args.groupsOnly || undefined, onlyWithUnreadMessage: args.unreadOnly || undefined });
+    const contactsById = new Map();
+    try {
+      if (typeof W.contact?.list === 'function') {
+        for (const ct of await W.contact.list()) {
+          const cid = id(prop(ct, 'id'));
+          if (cid && !contactsById.has(cid)) contactsById.set(cid, ct);
+        }
+      }
+    } catch {}
+    const contactStore = prop(W.whatsapp, 'ContactStore');
+    const bizStore = prop(W.whatsapp, 'BusinessProfileStore');
+    const lidPnCache = prop(W.whatsapp, 'lidPnCache');
+    const canPnLid = typeof W.contact?.getPnLidEntry === 'function';
+    const matched = [];
+    for (const raw of rawChats) {
+      const info = chat(raw);
+      const chatId = info.id || '';
+      const contacts = [];
+      const seenContacts = new Set();
+      const addContact = ct => {
+        if (!ct || typeof ct !== 'object' || seenContacts.has(ct)) return;
+        seenContacts.add(ct);
+        contacts.push(ct);
+      };
+      const lookupIds = new Set();
+      const addLookupId = val => {
+        const s = id(val);
+        if (!s || lookupIds.has(s)) return;
+        lookupIds.add(s);
+        if (contactsById.has(s)) addContact(contactsById.get(s));
+        try { const fromStore = contactStore?.get?.(val) || contactStore?.get?.(s); if (fromStore) addContact(fromStore); } catch {}
+      };
+      const phoneStrings = new Set();
+      const addPhoneCandidate = val => {
+        if (!val) return;
+        if (typeof val === 'object') {
+          const s = id(val);
+          if (s && /@(c\.us|s\.whatsapp\.net)$/.test(s)) { phoneStrings.add(s.split('@')[0]); addLookupId(s); }
+          return;
+        }
+        const str = text(val).trim();
+        if (!str) return;
+        if (/@(c\.us|s\.whatsapp\.net)$/.test(str)) { phoneStrings.add(str.split('@')[0]); addLookupId(str); return; }
+        if (/@(lid|g\.us|broadcast|newsletter)$/.test(str)) return;
+        if (isPhoneShaped(str) && onlyDigits(str).length >= 7) phoneStrings.add(str);
+      };
+      addContact(prop(raw, 'contact'));
+      addLookupId(prop(raw, 'id') || chatId);
+      if (/@(c\.us|s\.whatsapp\.net)$/.test(chatId)) {
+        addPhoneCandidate(chatId);
+        try { const curLid = lidPnCache?.getCurrentLid?.(prop(raw, 'id') || chatId); if (curLid) addLookupId(curLid); } catch {}
+      } else if (chatId.endsWith('@lid')) {
+        try { const pn = lidPnCache?.getPhoneNumber?.(prop(raw, 'id') || chatId); if (pn) addPhoneCandidate(pn); } catch {}
+      }
+      if (!info.isGroup && isPhoneShaped(info.title) && onlyDigits(info.title).length >= 7) phoneStrings.add(info.title);
+      const inspectContactPhones = ct => {
+        for (const key of ['pnForLid', 'phoneNumber', 'formattedPhone', 'formattedUser']) addPhoneCandidate(prop(ct, key));
+      };
+      for (const ct of [...contacts]) inspectContactPhones(ct);
+      const hasContactNames = () => contacts.some(ct => Boolean(prop(ct, 'name') || prop(ct, 'pushname') || prop(ct, 'verifiedName')));
+      if (chatId.endsWith('@lid') && canPnLid && (!phoneStrings.size || !hasContactNames())) {
+        try {
+          const entry = await W.contact.getPnLidEntry(chatId);
+          if (entry?.phoneNumber) addPhoneCandidate(entry.phoneNumber);
+          if (entry?.contact) { addContact(entry.contact); inspectContactPhones(entry.contact); }
+        } catch {}
+      }
+      const primaryNames = new Set();
+      const secondaryNames = new Set();
+      const businessText = new Set();
+      const addField = (target, val) => { const f = foldText(val); if (f) target.add(f); };
+      addField(primaryNames, info.title);
+      addField(primaryNames, prop(raw, 'name'));
+      addField(primaryNames, prop(raw, 'formattedTitle'));
+      addField(primaryNames, prop(prop(raw, 'groupMetadata'), 'subject'));
+      const seenBiz = new Set();
+      const addBizProfile = bp => {
+        if (!bp || typeof bp !== 'object' || seenBiz.has(bp)) return;
+        seenBiz.add(bp);
+        const sources = [bp];
+        try { if (typeof bp.toJSON === 'function') sources.push(bp.toJSON()); } catch {}
+        for (const src of sources) {
+          if (!src || typeof src !== 'object') continue;
+          for (const key of ['description', 'email', 'address', 'tag']) addField(businessText, prop(src, key));
+          const web = prop(src, 'website');
+          if (Array.isArray(web)) { for (const w of web) addField(businessText, typeof w === 'string' ? w : prop(w, 'url')); }
+          else addField(businessText, web);
+          const cats = prop(src, 'categories');
+          if (Array.isArray(cats)) { for (const cat of cats) addField(businessText, typeof cat === 'string' ? cat : prop(cat, 'localized_display_name') || prop(cat, 'name')); }
+        }
+      };
+      for (const ct of contacts) {
+        const sources = [ct];
+        try { if (typeof ct.toJSON === 'function') sources.push(ct.toJSON()); } catch {}
+        for (const src of sources) {
+          if (!src || typeof src !== 'object') continue;
+          for (const key of ['name', 'shortName', 'formattedName', 'formattedShortName', 'displayName', 'searchName']) addField(primaryNames, prop(src, key));
+          for (const key of ['pushname', 'notifyName', 'verifiedName', 'searchVerifiedName', 'premiumMessageName', 'username']) addField(secondaryNames, prop(src, key));
+          inspectContactPhones(src);
+        }
+        addBizProfile(prop(ct, 'businessProfile'));
+      }
+      for (const lidOrPn of lookupIds) {
+        try { const bp = bizStore?.get?.(lidOrPn); if (bp) addBizProfile(bp); } catch {}
+      }
+      try { const bp = bizStore?.get?.(prop(raw, 'id')); if (bp) addBizProfile(bp); } catch {}
+      const chatFullPhones = new Set(), chatNationalPhones = new Set();
+      for (const p of phoneStrings) {
+        const forms = phoneForms(p, true);
+        for (const v of forms.full) chatFullPhones.add(v);
+        for (const v of forms.national) chatNationalPhones.add(v);
+      }
+      let score = 0;
+      const bump = value => { if (value > score) score = value; };
+      const idLower = chatId.toLocaleLowerCase();
+      if (idLower === rawQueryLower) bump(100);
+      else if (rawQueryLower.includes('@') && idLower.includes(rawQueryLower)) bump(30);
+      for (const value of primaryNames) {
+        if (value === foldedQuery) bump(100);
+        else if (value.startsWith(foldedQuery)) bump(85);
+        else if (wordStart(value, foldedQuery)) bump(80);
+        else if (value.includes(foldedQuery)) bump(60);
+      }
+      for (const value of secondaryNames) {
+        if (value === foldedQuery) bump(90);
+        else if (value.startsWith(foldedQuery)) bump(75);
+        else if (wordStart(value, foldedQuery)) bump(70);
+        else if (value.includes(foldedQuery)) bump(50);
+      }
+      for (const value of businessText) {
+        if (value.includes(foldedQuery)) bump(30);
+      }
+      if (phoneQuery && (chatFullPhones.size || chatNationalPhones.size)) {
+        for (const qv of queryPhones) {
+          if (chatFullPhones.has(qv)) { bump(100); break; }
+          if (chatNationalPhones.has(qv)) bump(90);
+          for (const cv of chatFullPhones) {
+            if (qv.length >= 4 && cv.endsWith(qv)) bump(70);
+            else if (qv.length >= 4 && cv.includes(qv)) bump(45);
+            else if (qv.length === 3 && cv.includes(qv)) bump(45);
+          }
+        }
+      }
+      if (score === 0 && tokens.length >= 2) {
+        const haystack = [...primaryNames, ...secondaryNames, ...businessText, ...chatFullPhones, ...chatNationalPhones, ...(tokens.some(t => t.includes('@')) ? [idLower] : [])].join(' ');
+        if (tokens.every(tok => haystack.includes(tok))) bump(40);
+      }
+      if (score > 0) matched.push({ info, score });
+    }
+    matched.sort((a, b) => b.score - a.score || (b.info.timestamp || 0) - (a.info.timestamp || 0) || (a.info.id || '').localeCompare(b.info.id || ''));
+    return { chats: matched.slice(offset, offset + limit).map(x => x.info), total: matched.length, nextOffset: offset + limit < matched.length ? offset + limit : null, note: 'WhatsApp-synced chat index; not limited to visible rows.' };
   }
   if (action === 'resolve_contact') {
     const number = text(args.phone).replace(/[^\d]/g, '');
@@ -217,13 +411,45 @@ async function wppAction(action, args = {}) {
 }
 
 class WhatsAppRuntime {
-  constructor() { this.pending = new Map(); this.bundle = fs.readFileSync(require.resolve('@wppconnect/wa-js'), 'utf8'); }
+  constructor() { this.pending = new Map(); this.injecting = new Map(); this.bundle = fs.readFileSync(require.resolve('@wppconnect/wa-js'), 'utf8'); }
+  async inject(contents) {
+    const key = contents.id ?? contents;
+    if (this.injecting.has(key)) return this.injecting.get(key);
+    const promise = (async () => {
+      const present = await contents.executeJavaScript('Boolean(globalThis.WPP)');
+      if (!present) await contents.executeJavaScript(this.bundle + '\n;void 0;');
+    })();
+    this.injecting.set(key, promise);
+    try { await promise; } finally { this.injecting.delete(key); }
+  }
+  async readiness(contents) {
+    if (!contents || contents.isDestroyed?.()) return { ready: false, terminal: true, phase: 'closed', reason: 'WhatsApp view closed.' };
+    if (typeof contents.getURL === 'function' && !isWhatsApp(contents.getURL())) return { ready: false, terminal: false, phase: 'page_loading', reason: 'WhatsApp page is not loaded yet.' };
+    if (typeof contents.isLoadingMainFrame === 'function' && contents.isLoadingMainFrame()) return { ready: false, terminal: false, phase: 'page_loading', reason: 'WhatsApp page is still loading.' };
+    try {
+      await this.inject(contents);
+      return await contents.executeJavaScript(`(() => {
+        const W = globalThis.WPP;
+        if (!W) return { ready: false, terminal: false, phase: 'injecting' };
+        if (!W.isReady) return { ready: false, terminal: false, phase: 'initializing' };
+        if (!W.conn?.isAuthenticated?.()) {
+          const login = location.pathname.includes('/login') || /Scan to log in|Log into WhatsApp|Scan the QR code/i.test(document.body?.innerText || '');
+          return { ready: false, terminal: login, phase: login ? 'link_required' : 'authenticating' };
+        }
+        const mainReady = W.conn?.isMainReady ? Boolean(W.conn.isMainReady()) : true;
+        if (!mainReady) return { ready: false, terminal: false, phase: 'syncing', historySync: W.conn?.getHistorySyncProgress?.() ?? null };
+        return { ready: true, terminal: false, phase: 'ready' };
+      })()`);
+    } catch (error) {
+      if (contents.isDestroyed?.()) return { ready: false, terminal: true, phase: 'closed', reason: 'WhatsApp view closed.' };
+      return { ready: false, terminal: false, phase: 'page_loading', reason: error.message };
+    }
+  }
   async ensure(contents, timeout = 20000) {
     if (!isWhatsApp(contents.getURL())) throw new Error('WhatsApp page is not loaded.');
     if (this.pending.has(contents.id)) return this.pending.get(contents.id);
     const promise = (async () => {
-      const present = await contents.executeJavaScript('Boolean(globalThis.WPP)');
-      if (!present) await contents.executeJavaScript(this.bundle + '\n;void 0;');
+      await this.inject(contents);
       const start = Date.now();
       while (Date.now() - start < timeout) {
         if (contents.isDestroyed()) throw new Error('WhatsApp view closed.');

@@ -36,7 +36,7 @@ async function connection(discovery, executable) {
 export async function callDuet(discovery, executable, tool, args = {}) {
   if (tool === 'list_accounts' && !fs.existsSync(discovery) && !offlineAccounts(discovery).some(a => a.agentEnabled)) return offlineAccounts(discovery);
   const { port, token } = await connection(discovery, executable);
-  const response = await fetch(`http://127.0.0.1:${port}/tool`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tool, args }), signal: AbortSignal.timeout(65000) });
+  const response = await fetch(`http://127.0.0.1:${port}/tool`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tool, args }), signal: AbortSignal.timeout(110000) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Duet request failed');
   return data.result;

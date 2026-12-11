@@ -40,14 +40,68 @@ function checkpointChats(checkpoint = {}) {
 }
 const brief = (m, extra = {}) => ({ id: m.id, type: m.type, text: typeof m.text === 'string' ? m.text.slice(0, 1500) : null, hasMedia: Boolean(m.hasMedia), timestamp: m.timestamp ?? null, ...extra });
 const API_READS = new Set(['list_chats','search_chats','resolve_contact','list_contacts','get_messages','search_messages','open_chat','chat_info','message_status','group_info']);
+const READY_WAIT_READS = new Set(['list_chats','search_chats','resolve_contact','list_contacts','get_messages','search_messages','chat_info','message_status','group_info','changed_chats','download_media']);
+const envReadyTimeout = Number(process.env.DUET_READY_TIMEOUT_MS);
+const DEFAULT_READY_TIMEOUT_MS = Number.isFinite(envReadyTimeout) && envReadyTimeout >= 0 && envReadyTimeout <= 120000 ? envReadyTimeout : 75000;
+const DEFAULT_READY_POLL_MS = 500;
 const MIME = { '.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.pdf':'application/pdf','.mp3':'audio/mpeg','.ogg':'audio/ogg','.opus':'audio/ogg','.wav':'audio/wav','.mp4':'video/mp4','.txt':'text/plain','.csv':'text/csv','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+function accountStartupError(a, { error, phase, waitedMs, retryable, historySync = null, reason = null }) {
+  const status = a.status || 'Loading';
+  const waitedSeconds = Number((waitedMs / 1000).toFixed(1));
+  const waitedText = waitedMs >= 1000 ? `${Math.round(waitedMs / 1000)}s` : `${waitedMs}ms`;
+  let message;
+  if (error === 'account_link_required') {
+    message = `Account ${a.id} requires QR linking (status: ${status}). Open Duet and scan the QR code before retrying.`;
+  } else if (error === 'account_unavailable') {
+    message = `Account ${a.id} is not available (status: ${status}, phase: ${phase}). ${reason || 'Check Duet and reload the account.'}`;
+  } else if (phase === 'syncing') {
+    message = `Account ${a.id} is still starting and downloading/synchronizing (status: ${status}, phase: ${phase}) after waiting ${waitedText}. Retry shortly or check account_status.`;
+  } else {
+    message = `Account ${a.id} is still starting (status: ${status}, phase: ${phase}) after waiting ${waitedText}. Retry shortly or check account_status.`;
+  }
+  const details = { error, account: a.id, status, phase, waitedMs, waitedSeconds, retryable, ...(historySync != null ? { historySync } : {}), message };
+  const err = new Error(JSON.stringify(details));
+  err.code = error;
+  err.details = details;
+  return err;
+}
 class AgentService {
-  constructor({ directory, accounts, runtime, dom, assertAccess, changed, notify }) {
+  constructor({ directory, accounts, runtime, dom, assertAccess, changed, notify, readyTimeoutMs = DEFAULT_READY_TIMEOUT_MS, readyPollMs = DEFAULT_READY_POLL_MS }) {
     this.directory = directory; this.accounts = accounts; this.runtime = runtime; this.dom = dom; this.assertAccess = assertAccess; this.changed = changed;
     this.notify = notify || (() => {});
+    this.readyTimeoutMs = readyTimeoutMs; this.readyPollMs = readyPollMs;
     this.store = new PersistentState(directory); this.eventCursor = new Map(); this.polling = false; this.names = new Map();
     if (!Array.isArray(this.store.data.watches)) this.store.data.watches = [];
     this.reconcileWatches();
+  }
+  needsReadReady(tool, args = {}) {
+    return READY_WAIT_READS.has(tool) || (tool === 'save_contact' && Boolean(args?.dryRun));
+  }
+  async waitForReadReady(a, gone) {
+    this.assertAccess(a);
+    if (typeof this.runtime?.readiness !== 'function') return;
+    const started = Date.now(), deadline = started + Math.max(0, this.readyTimeoutMs);
+    for (;;) {
+      this.assertAccess(a);
+      if (!this.accounts.includes(a)) throw new Error('Account is not configured in Duet.');
+      if (gone?.()) throw new Error('The caller went away before this request ran; it was not run.');
+      if (a.status === 'Scan QR to link') throw accountStartupError(a, { error: 'account_link_required', phase: 'link_required', waitedMs: Date.now() - started, retryable: false });
+      if (a.status === 'Browser compatibility error' || a.status === 'Reload needed' || /^Load failed/.test(a.status || '')) {
+        throw accountStartupError(a, { error: 'account_unavailable', phase: 'load_failed', waitedMs: Date.now() - started, retryable: false });
+      }
+      const state = await this.runtime.readiness(a.view?.webContents);
+      this.assertAccess(a);
+      if (state?.ready) return { waitedMs: Date.now() - started };
+      if (state?.terminal) {
+        if (state.phase === 'link_required') throw accountStartupError(a, { error: 'account_link_required', phase: 'link_required', waitedMs: Date.now() - started, retryable: false });
+        throw accountStartupError(a, { error: 'account_unavailable', phase: state.phase || 'unavailable', waitedMs: Date.now() - started, retryable: false, reason: state.reason });
+      }
+      const now = Date.now();
+      if (now >= deadline) {
+        throw accountStartupError(a, { error: 'account_starting', phase: state?.phase || 'page_loading', waitedMs: now - started, retryable: true, historySync: state?.historySync ?? null });
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(this.readyPollMs, Math.max(10, deadline - now))));
+    }
   }
   // Chat title for the activity drawer. Best effort: a failed lookup never blocks the action that needs it.
   async chatName(a, chatId) {
@@ -128,6 +182,7 @@ class AgentService {
       try { return { account: a.id, access: 'full', ...await this.api(a, 'status') }; }
       catch (error) { return { account: a.id, access: 'full', ready: false, error: integrationHint(error.message) }; }
     }
+    if (this.needsReadReady(tool, args)) await this.waitForReadReady(a, gone);
     if (API_READS.has(tool)) return this.api(a, tool, args);
     if (tool === 'save_contact') return this.saveContact(a, args);
     if (MUTATIONS.has(tool)) return this.write(a, tool, args);
@@ -573,4 +628,4 @@ function integrationHint(message) {
   if (!/is not a function|Cannot read properties of (undefined|null)/.test(message || '')) return message;
   return `${message} [Duet: WhatsApp Web changed an internal API that WA-JS uses. Update @wppconnect/wa-js or add a shim; see the duet skill section "When WhatsApp breaks Duet".]`;
 }
-module.exports = { ownerLink, ownerText, AgentService, MUTATIONS, integrationHint, checkpointChats };
+module.exports = { ownerLink, ownerText, AgentService, MUTATIONS, READY_WAIT_READS, integrationHint, checkpointChats };

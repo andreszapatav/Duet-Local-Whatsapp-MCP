@@ -16,10 +16,10 @@ async function startBridge(file, dispatch) {
       if (tooLarge) return;
       let gone = false; res.on('close', () => { if (!res.writableEnded) gone = true; });
       try { const data = JSON.parse(body); respond(200, { result: await dispatch(data.tool, data.args || {}, () => gone) }); }
-      catch (err) { respond(400, { error: String(err.message).slice(0, 1000) }); }
+      catch (err) { respond(400, { error: String(err.message).slice(0, 1000), ...(err.details ? { details: err.details } : {}) }); }
     });
   });
-  server.requestTimeout = 60000;
+  server.requestTimeout = 120000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   fs.writeFileSync(file, JSON.stringify({ port: server.address().port, token, pid: process.pid }), { mode: 0o600 });
   return { close: async () => { fs.rmSync(file, { force: true }); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
